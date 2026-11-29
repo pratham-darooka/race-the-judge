@@ -13,6 +13,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://race-the-judge.vercel.app"),
   title: "Race the Judge — out-decide an AI in 200 ms",
   description:
     "You and Jev, TypeSafe AI's decision model, get the same scene at the same instant. Judge it first, judge it right. Beat the machine's 200 milliseconds.",
