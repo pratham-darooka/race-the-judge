@@ -106,7 +106,7 @@ export function Verdict({ verdict, runOver, onNext, onInteract }: VerdictProps) 
       <div
         className={`text-center font-mono text-[11px] tracking-[0.3em] uppercase ${toneText}`}
       >
-        {verdict.photo ? "photo finish" : "round settled"}
+        {verdict.photo ? "photo finish" : "trace sealed"}
       </div>
       <h2
         className={`bg-gradient-to-r ${headlineClass} bg-clip-text text-center font-display text-3xl font-bold tracking-tight text-transparent md:text-5xl`}

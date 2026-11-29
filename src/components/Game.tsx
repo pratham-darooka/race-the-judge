@@ -5,6 +5,15 @@ import { Arena, type RevealInfo } from "./Arena";
 import { JevMeter, type JevStatus } from "./JevMeter";
 import { Verdict } from "./Verdict";
 import { GameOverStats, ShareCard, type ShareData } from "./ShareCard";
+import { TraceStrip, type TraceEntry } from "./TraceStrip";
+import {
+  ChipIcon,
+  FlameIcon,
+  HeartBrokenIcon,
+  HeartIcon,
+  SpeakerOffIcon,
+  SpeakerOnIcon,
+} from "./icons";
 import { buildPayload } from "@/lib/serialize";
 import { generateScene, resolveScene } from "@/lib/sim";
 import { isMuted, setMuted, sfx } from "@/lib/sound";
@@ -68,6 +77,7 @@ export function Game() {
   const [shaking, setShaking] = useState(false);
   const [share, setShare] = useState<ShareData | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
+  const [trace, setTrace] = useState<TraceEntry[]>([]);
   const [lifetimeBest, setLifetimeBest] = useState(0);
   const [rankName, setRankName] = useState("Copper Reflex");
 
@@ -189,6 +199,7 @@ export function Game() {
     setHud({ ...EMPTY_HUD, chips: statsRef.current.chips });
     setVerdict(null);
     setShare(null);
+    setTrace([]);
     updateStats((s) => {
       s.runs += 1;
     });
@@ -452,6 +463,19 @@ export function Game() {
 
     const totalT = r.hit ? Math.min((r.first?.t ?? 1) + 0.65, 2.6) : 1.7;
     setReveal({ startAt: performance.now(), totalT, events: r.events });
+    setTrace((prev) => {
+      const next = [
+        ...prev,
+        {
+          id: roundRef.current,
+          playerMs: playerMsFinal,
+          jevMs,
+          correct: playerCorrect,
+          timeout: timeout && ans === null,
+        },
+      ];
+      return next.length > 60 ? next.slice(next.length - 60) : next;
+    });
     setPhase("reveal");
   }
 
@@ -598,7 +622,12 @@ export function Game() {
   }, []);
 
   const lives = hud.lives;
-  const livesIcon = (i: number) => (i < lives ? "♥" : "💔");
+  const livesIcon = (i: number) =>
+    i < lives ? (
+      <HeartIcon key={i} className="inline size-4 align-[-2px] text-rose-400" />
+    ) : (
+      <HeartBrokenIcon key={i} className="inline size-4 align-[-2px] text-rose-500/80" />
+    );
 
   return (
     <div className="mx-auto w-full max-w-4xl">
@@ -635,9 +664,14 @@ export function Game() {
             type="button"
             onClick={toggleMute}
             aria-label={muted ? "Unmute sounds" : "Mute sounds"}
-            className="rounded-lg border border-slate-700/60 bg-slate-900/70 px-3 py-1.5 text-slate-300 transition-colors hover:border-slate-500 focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-slate-900/70 px-3 py-1.5 text-slate-300 transition-colors hover:border-slate-500 focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none"
           >
-            {muted ? "🔇" : "🔊"}
+            {muted ? (
+              <SpeakerOffIcon className="size-3.5" />
+            ) : (
+              <SpeakerOnIcon className="size-3.5" />
+            )}
+            <span className="hidden sm:inline">{muted ? "muted" : "sound"}</span>
           </button>
         </div>
       </div>
@@ -676,6 +710,10 @@ export function Game() {
               <span className="ml-2 text-rose-400">2× last machine</span>
             )}
           </span>
+        </div>
+
+        <div className="px-4 pb-1">
+          <TraceStrip entries={trace} />
         </div>
 
         <div
@@ -722,40 +760,50 @@ export function Game() {
           )}
 
           {phase === "intro" && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-xl bg-[#05060b]/88 p-6 text-center backdrop-blur-sm">
-              <h1 className="font-display text-4xl font-bold tracking-tight text-white md:text-6xl">
-                OUT-JUDGE THE{" "}
-                <span className="text-arcade">MACHINE</span>
+            <div className="absolute inset-0 z-10 flex flex-col justify-center gap-5 overflow-y-auto rounded-xl bg-[#05060b]/92 p-6 backdrop-blur-sm md:p-10">
+              <p className="font-mono text-[11px] tracking-[0.3em] text-cyan-400 uppercase">
+                rec no. 001 — instrument ready
+              </p>
+              <h1 className="max-w-xl font-display text-4xl leading-none font-bold tracking-tight text-white md:text-6xl">
+                OUT-JUDGE THE <span className="text-arcade">MACHINE</span>
               </h1>
               <p className="max-w-md text-sm leading-relaxed text-slate-400">
-                You and the machine get the same scene at the same instant.
-                Answer first, answer right. It decides in about 200&nbsp;ms. Do
-                you?
+                Same frame. Same instant. First correct answer wins. The
+                machine decides in about 200&nbsp;ms. So do you.
               </p>
-              <ul className="grid gap-2 text-left font-mono text-xs text-slate-300">
-                <li>
-                  <span className="text-emerald-400">01</span> Watch the frozen
-                  frame. Will any balls collide?
+              <ol className="max-w-md divide-y divide-slate-800 border-y border-slate-800 font-mono text-xs text-slate-300">
+                <li className="flex items-start gap-3 py-3">
+                  <span className="text-cyan-400">01</span>
+                  <span>
+                    The sweep freezes. Two balls. Or six. Do any touch within
+                    three seconds?
+                  </span>
                 </li>
-                <li>
-                  <span className="text-emerald-400">02</span> Hit{" "}
-                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5">Y</kbd> or{" "}
-                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5">N</kbd>{" "}
-                  before the machine lands.
+                <li className="flex items-start gap-3 py-3">
+                  <span className="text-cyan-400">02</span>
+                  <span>
+                    Hit{" "}
+                    <kbd className="rounded bg-slate-800 px-1.5 py-0.5">Y</kbd>{" "}
+                    or{" "}
+                    <kbd className="rounded bg-slate-800 px-1.5 py-0.5">N</kbd>{" "}
+                    before the machine&apos;s spike lands.
+                  </span>
                 </li>
-                <li>
-                  <span className="text-emerald-400">03</span> Build streaks.
-                  Bet chips. Beat the machine.
+                <li className="flex items-start gap-3 py-3">
+                  <span className="text-cyan-400">03</span>
+                  <span>Your spike prints on the trace. Amber is you. Cyan is the machine.</span>
                 </li>
-              </ul>
-              <button
-                type="button"
-                onClick={startRun}
-                disabled={keyConfigured === false}
-                className="mt-2 rounded-xl bg-white px-10 py-4 font-display text-lg font-bold tracking-wide text-black transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Start the duel
-              </button>
+              </ol>
+              <div>
+                <button
+                  type="button"
+                  onClick={startRun}
+                  disabled={keyConfigured === false}
+                  className="rounded-xl bg-white px-10 py-4 font-display text-lg font-bold tracking-wide text-black transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Start the trace
+                </button>
+              </div>
             </div>
           )}
 
@@ -799,11 +847,13 @@ export function Game() {
             </span>
             <span
               className={
-                hud.streak >= 5 ? "font-bold text-amber-300" : "text-slate-400"
+                hud.streak >= 5
+                  ? "flex items-center gap-1 font-bold text-amber-300"
+                  : "flex items-center gap-1 text-slate-400"
               }
               title="Streak"
             >
-              🔥{" "}
+              <FlameIcon className="size-4" />
               <span className="tabular-nums">
                 {hud.streak}
                 {hud.streak > 0 && (
@@ -812,7 +862,7 @@ export function Game() {
               </span>
             </span>
             <span
-              className="font-mono text-sm text-rose-400"
+              className="flex items-center gap-1 font-mono text-sm"
               aria-label={`${lives} lives left`}
             >
               {livesIcon(0)} {livesIcon(1)} {livesIcon(2)}
@@ -840,7 +890,17 @@ export function Game() {
                     }`}
                     title={`Bet ${n} chip${n > 1 ? "s" : ""}. Beat the machine next round to win ${n * WAGER_PAYOUT}.`}
                   >
-                    {armed ? `BET ${n}◆ armed` : `bet ${n}◆ → ${n * WAGER_PAYOUT}◆`}
+                    {armed ? (
+                      <>
+                        <ChipIcon className="mr-1 inline size-3 align-[-2px]" />
+                        BET {n} — armed
+                      </>
+                    ) : (
+                      <>
+                        <ChipIcon className="mr-1 inline size-3 align-[-2px]" />
+                        bet {n} → {n * WAGER_PAYOUT}
+                      </>
+                    )}
                   </button>
                 );
               })}
@@ -862,7 +922,10 @@ export function Game() {
               title="Spend 1 chip. Next round gets 2 decoy balls and 1.5x points."
             >
               {chaosPendingRef.current ? "chaos armed" : "chaos +2 decoys · 1.5x"}{" "}
-              <span className="text-cyan-300">◆{hud.chips}</span>
+              <span className="inline-flex items-center gap-0.5 text-cyan-300">
+                <ChipIcon className="size-3" />
+                {hud.chips}
+              </span>
             </button>
           </div>
         </div>
@@ -887,7 +950,7 @@ export function Game() {
 
       {phase === "reveal" && (
         <div className="mt-3 text-center font-mono text-xs text-slate-500">
-          tap the arena or press space to skip
+          tap the trace or press space to skip
         </div>
       )}
     </div>

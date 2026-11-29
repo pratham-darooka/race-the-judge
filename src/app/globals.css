@@ -127,6 +127,14 @@
   animation: wordmark 6s linear infinite;
 }
 
+.sheet {
+  background-image: repeating-linear-gradient(
+    0deg,
+    transparent 0 31px,
+    rgba(148, 163, 184, 0.045) 31px 32px
+  );
+}
+
 .shimmer {
   background: linear-gradient(
     90deg,
