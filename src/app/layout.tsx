@@ -17,6 +17,9 @@ export const metadata: Metadata = {
   title: "Race the Judge — out-decide an AI in 200 ms",
   description:
     "You and Jev, TypeSafe AI's decision model, get the same scene at the same instant. Judge it first, judge it right. Beat the machine's 200 milliseconds.",
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
     title: "Race the Judge — out-decide an AI in 200 ms",
     description:
