@@ -9,6 +9,7 @@ export interface ShareData {
   duels: number;
   jevAcc: number | null;
   playerAcc: number | null;
+  rank: string;
   url: string;
 }
 
@@ -53,7 +54,7 @@ function drawCard(canvas: HTMLCanvasElement, data: ShareData) {
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "700 84px ui-monospace, monospace";
-  ctx.fillText("I OUT-JUDGED JEV", 600, 250);
+  ctx.fillText("I OUT-JUDGED THE MACHINE", 600, 250);
 
   ctx.font = "500 30px ui-monospace, monospace";
   ctx.fillStyle = "#94a3b8";
@@ -66,17 +67,8 @@ function drawCard(canvas: HTMLCanvasElement, data: ShareData) {
   const stats = [
     { label: "BEST STREAK", value: String(data.bestStreak), color: "#fbbf24" },
     { label: "SCORE", value: String(data.score), color: "#4ade80" },
-    {
-      label: "JEV ACCURACY",
-      value: data.jevAcc === null ? "—" : `${Math.round(data.jevAcc * 100)}%`,
-      color: "#22d3ee",
-    },
-    {
-      label: "YOUR ACCURACY",
-      value:
-        data.playerAcc === null ? "—" : `${Math.round(data.playerAcc * 100)}%`,
-      color: "#c084fc",
-    },
+    { label: "DUELS WON", value: String(data.duels), color: "#22d3ee" },
+    { label: "RANK", value: data.rank.toUpperCase(), color: "#c084fc" },
   ];
   const w = 240;
   const gap = 28;
@@ -108,7 +100,7 @@ export function ShareCard({ data }: ShareCardProps) {
 
   const text = useMemo(
     () =>
-      `I out-judged Jev on Race the Judge — best streak ${data.bestStreak}, score ${data.score}, ${data.duels} duels won. Can you beat the machine? ${data.url}`,
+      `I out-judged the machine on Race the Judge — rank ${data.rank}, best streak ${data.bestStreak}, score ${data.score}, ${data.duels} duels won. Can you beat it? ${data.url}`,
     [data]
   );
 
@@ -174,7 +166,7 @@ export function GameOverStats({
     { label: "Lifetime best streak", value: String(lifetime.bestStreak) },
     { label: "Chaos chips banked", value: String(lifetime.chips) },
     {
-      label: "Jev lifetime accuracy",
+      label: "Machine lifetime accuracy",
       value:
         lifetime.jevTotal > 0
           ? `${Math.round((lifetime.jevCorrect / lifetime.jevTotal) * 100)}%`
@@ -188,7 +180,7 @@ export function GameOverStats({
           : "—",
     },
     {
-      label: "Average duel (you vs Jev)",
+      label: "Average duel (you vs machine)",
       value:
         lifetime.playerBeats + lifetime.jevBeats > 0
           ? `${lifetime.playerBeats}–${lifetime.jevBeats}`

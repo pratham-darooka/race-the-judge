@@ -8,7 +8,8 @@ import { GameOverStats, ShareCard, type ShareData } from "./ShareCard";
 import { buildPayload } from "@/lib/serialize";
 import { generateScene, resolveScene } from "@/lib/sim";
 import { isMuted, setMuted, sfx } from "@/lib/sound";
-import { loadStats, saveStats } from "@/lib/stats";
+import { defaultStats, loadStats, saveStats } from "@/lib/stats";
+import { rankFor } from "@/lib/ranks";
 import type {
   JudgeResult,
   Resolution,
@@ -24,6 +25,8 @@ const DEADLINE_MS = 1600;
 const MAX_LIVES = 3;
 const JEV_FETCH_TIMEOUT = 4500;
 const PHOTO_MS = 45;
+const VERDICT_AUTO_MS = 4200;
+const WAGER_PAYOUT = 3;
 
 interface Hud {
   score: number;
@@ -31,6 +34,7 @@ interface Hud {
   lives: number;
   level: number;
   chips: number;
+  wager: number;
 }
 
 const EMPTY_HUD: Hud = {
@@ -39,7 +43,13 @@ const EMPTY_HUD: Hud = {
   lives: MAX_LIVES,
   level: 1,
   chips: 0,
+  wager: 0,
 };
+
+interface Banner {
+  text: string;
+  kind: "rank" | "streak";
+}
 
 export function Game() {
   const [phase, setPhase] = useState<Phase>("intro");
@@ -52,10 +62,14 @@ export function Game() {
   const [verdict, setVerdict] = useState<VerdictData | null>(null);
   const [reveal, setReveal] = useState<RevealInfo | null>(null);
   const [roundKey, setRoundKey] = useState(0);
+  const [flashAt, setFlashAt] = useState<number | null>(null);
   const [keyConfigured, setKeyConfigured] = useState<boolean | null>(null);
   const [muted, setMutedState] = useState(isMuted());
   const [shaking, setShaking] = useState(false);
   const [share, setShare] = useState<ShareData | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [lifetimeBest, setLifetimeBest] = useState(0);
+  const [rankName, setRankName] = useState("Copper Reflex");
 
   const phaseRef = useRef<Phase>("intro");
   const sceneRef = useRef<Scene | null>(null);
@@ -67,15 +81,22 @@ export function Game() {
   const jevResultRef = useRef<JudgeResult | null>(null);
   const jevMsBrowserRef = useRef<number | null>(null);
   const finalizedRef = useRef(false);
+  const revealedRef = useRef(false);
   const deadlineTimerRef = useRef<number | null>(null);
+  const autoTimerRef = useRef<number | null>(null);
+  const heartbeatTimerRef = useRef<number | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
   const chaosPendingRef = useRef(false);
+  const wagerRef = useRef(0);
+  const lastMachineRef = useRef(false);
+  const rankRef = useRef("Copper Reflex");
   const scoreRef = useRef(0);
   const streakRef = useRef(0);
   const livesRef = useRef(MAX_LIVES);
   const roundRef = useRef(0);
   const runBestStreakRef = useRef(0);
   const runDuelsRef = useRef(0);
-  const statsRef = useRef<RunStats>(loadStats());
+  const statsRef = useRef<RunStats>(defaultStats());
   const reducedMotionRef = useRef(false);
   const verdictRef = useRef<VerdictData | null>(null);
 
@@ -87,8 +108,15 @@ export function Game() {
     reducedMotionRef.current = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
-    setMuted(statsRef.current.muted);
-    setMutedState(statsRef.current.muted);
+    const raf = requestAnimationFrame(() => {
+      const saved = loadStats();
+      statsRef.current = saved;
+      setMuted(saved.muted);
+      setMutedState(saved.muted);
+      setLifetimeBest(saved.bestStreak);
+      rankRef.current = rankFor(saved.playerBeats).name;
+      setRankName(rankRef.current);
+    });
     fetch("/api/judge")
       .then((r) => r.json())
       .then((d: { keyConfigured?: boolean }) =>
@@ -96,8 +124,18 @@ export function Game() {
       )
       .catch(() => setKeyConfigured(false));
     return () => {
+      cancelAnimationFrame(raf);
       if (deadlineTimerRef.current !== null) {
         window.clearTimeout(deadlineTimerRef.current);
+      }
+      if (autoTimerRef.current !== null) {
+        window.clearTimeout(autoTimerRef.current);
+      }
+      if (heartbeatTimerRef.current !== null) {
+        window.clearInterval(heartbeatTimerRef.current);
+      }
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current);
       }
     };
   }, []);
@@ -109,6 +147,33 @@ export function Game() {
     saveStats(s);
   }
 
+  function showBanner(text: string, kind: Banner["kind"]) {
+    if (bannerTimerRef.current !== null) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
+    setBanner({ text, kind });
+    bannerTimerRef.current = window.setTimeout(() => setBanner(null), 2400);
+  }
+
+  function stopHeartbeat() {
+    if (heartbeatTimerRef.current !== null) {
+      window.clearInterval(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = null;
+    }
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeatTimerRef.current = window.setInterval(() => sfx.heartbeat(), 900);
+  }
+
+  function clearAuto() {
+    if (autoTimerRef.current !== null) {
+      window.clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
+  }
+
   const startRun = useCallback(() => {
     if (keyConfigured === false) return;
     scoreRef.current = 0;
@@ -118,7 +183,10 @@ export function Game() {
     runBestStreakRef.current = 0;
     runDuelsRef.current = 0;
     chaosPendingRef.current = false;
-    setHud({ ...EMPTY_HUD });
+    wagerRef.current = 0;
+    clearAuto();
+    stopHeartbeat();
+    setHud({ ...EMPTY_HUD, chips: statsRef.current.chips });
     setVerdict(null);
     setShare(null);
     updateStats((s) => {
@@ -131,14 +199,16 @@ export function Game() {
 
   function nextRound() {
     roundRef.current += 1;
-    const level = Math.min(6, 1 + Math.floor((roundRef.current - 1) / 3));
-    const seed =
-      (Date.now() ^ (roundRef.current * 2654435761)) >>> 0;
+    const level = 1 + Math.floor((roundRef.current - 1) / 3);
+    const seed = (Date.now() ^ (roundRef.current * 2654435761)) >>> 0;
     const s = generateScene(level, chaosPendingRef.current, seed);
     if (s.chaos) chaosPendingRef.current = false;
     const r = resolveScene(s);
     sceneRef.current = s;
     resRef.current = r;
+
+    lastMachineRef.current = livesRef.current === 1;
+    if (lastMachineRef.current) startHeartbeat();
 
     t0Ref.current = performance.now();
     playerMsRef.current = null;
@@ -147,6 +217,7 @@ export function Game() {
     jevResultRef.current = null;
     jevMsBrowserRef.current = null;
     finalizedRef.current = false;
+    revealedRef.current = false;
     verdictRef.current = null;
 
     setScene(s);
@@ -156,11 +227,13 @@ export function Game() {
     setReveal(null);
     setJevStatus("thinking");
     setJevLandedMs(null);
+    setFlashAt(t0Ref.current);
     setRoundKey((k) => k + 1);
     setHud((h) => ({
       ...h,
       level,
       chips: statsRef.current.chips,
+      wager: wagerRef.current,
     }));
     setPhase("judging");
     sfx.tick();
@@ -221,6 +294,7 @@ export function Game() {
   function finalize(timeout: boolean) {
     if (finalizedRef.current) return;
     finalizedRef.current = true;
+    stopHeartbeat();
     if (deadlineTimerRef.current !== null) {
       window.clearTimeout(deadlineTimerRef.current);
       deadlineTimerRef.current = null;
@@ -239,7 +313,8 @@ export function Game() {
           ? (jev.noul ?? 0) > 0.5 === r.hit
           : jev.choice === r.truth
         : null;
-    const playerMsFinal = ans === null ? DEADLINE_MS : (playerMsRef.current ?? DEADLINE_MS);
+    const playerMsFinal =
+      ans === null ? DEADLINE_MS : (playerMsRef.current ?? DEADLINE_MS);
     const jevMs = jevMsBrowserRef.current;
     const beat = playerCorrect && jevMs !== null && playerMsFinal < jevMs;
     const gap = jevMs !== null ? jevMs - playerMsFinal : null;
@@ -255,8 +330,19 @@ export function Game() {
     const mult = Math.min(streakAfter, 10);
     let points = playerCorrect ? base * mult : 0;
     if (playerCorrect && s.chaos) points = Math.ceil(points * 1.5);
+    if (playerCorrect && lastMachineRef.current) points *= 2;
 
-    const chipDelta = beat ? (blinked ? 2 : 1) : 0;
+    let chipDelta = beat ? (blinked ? 2 : 1) : 0;
+    const wager = wagerRef.current;
+    if (wager > 0) {
+      if (beat) {
+        chipDelta += wager * WAGER_PAYOUT;
+        sfx.wagerWin();
+      } else {
+        sfx.wagerLose();
+      }
+      wagerRef.current = 0;
+    }
     const lifeDelta = playerCorrect ? 0 : -1;
     livesRef.current += lifeDelta;
     scoreRef.current += points;
@@ -265,23 +351,24 @@ export function Game() {
       if (beat) runDuelsRef.current += 1;
     }
 
-    let headline = "CORRECT — BUT JEV WON THE RACE";
-    let sub = gap !== null ? `Jev landed ${Math.round(-gap)} ms sooner.` : "Right call.";
+    let headline = "CORRECT — BUT THE MACHINE WON THE RACE";
+    let sub =
+      gap !== null ? `The machine landed ${Math.round(-gap)} ms sooner.` : "Right call.";
     if (timeout && ans === null) {
       headline = "TOO SLOW";
       sub = "The clock ran out. Streak reset.";
     } else if (!playerCorrect) {
-      headline = blinked ? "WRONG CALL — AND JEV MISSED TOO" : "THE JUDGE WINS";
+      headline = blinked ? "WRONG CALL — THE MACHINE MISSED TOO" : "THE MACHINE WINS";
       sub = blinked ? "Both of you got it wrong." : "Wrong call. Streak reset.";
     } else if (photo) {
       headline = "PHOTO FINISH";
-      sub = `You beat Jev by ${Math.round(gap ?? 0)} ms.`;
+      sub = `You beat the machine by ${Math.round(gap ?? 0)} ms.`;
     } else if (beat && blinked) {
       headline = "IT BLINKED";
       sub = "You were right. The machine was wrong.";
     } else if (beat) {
       headline = "YOU BEAT THE MACHINE";
-      sub = `You out-judged Jev by ${Math.round(gap ?? 0)} ms.`;
+      sub = `You out-judged it by ${Math.round(gap ?? 0)} ms.`;
     }
 
     let jevProbText: string | null = null;
@@ -289,14 +376,16 @@ export function Game() {
       if (s.kind === "noul" && typeof jev.noul === "number") {
         const p = Math.round(jev.noul * 100);
         jevProbText =
-          jev.noul > 0.5 ? `JEV SAID YES · ${p}%` : `JEV SAID NO · ${100 - p}%`;
+          jev.noul > 0.5
+            ? `THE MACHINE SAID YES · ${p}%`
+            : `THE MACHINE SAID NO · ${100 - p}%`;
       } else if (jev.choice) {
-        jevProbText = `JEV PICKED ${jev.choice.toUpperCase()} · ${Math.round(
+        jevProbText = `THE MACHINE PICKED ${jev.choice.toUpperCase()} · ${Math.round(
           (jev.confidence ?? 0) * 100
         )}%`;
       }
     } else if (jev && !jev.ok) {
-      jevProbText = "JEV DID NOT ANSWER";
+      jevProbText = "THE MACHINE DID NOT ANSWER";
     }
 
     const v: VerdictData = {
@@ -340,22 +429,35 @@ export function Game() {
       st.bestScore = Math.max(st.bestScore, scoreRef.current);
     });
 
+    const newRank = rankFor(statsRef.current.playerBeats).name;
+    if (newRank !== rankRef.current) {
+      rankRef.current = newRank;
+      setRankName(newRank);
+      showBanner(`RANK UP — ${newRank.toUpperCase()}`, "rank");
+      sfx.rank();
+    }
+    if (playerCorrect && streakAfter > 0 && streakAfter % 5 === 0) {
+      showBanner(`STREAK ${streakAfter} — ×${mult}`, "streak");
+      sfx.streak(streakAfter);
+    }
+
     setHud((h) => ({
       ...h,
       score: scoreRef.current,
       streak: streakAfter,
       lives: livesRef.current,
       chips: statsRef.current.chips,
+      wager: 0,
     }));
 
-    const totalT = r.hit
-      ? Math.min((r.first?.t ?? 1) + 0.65, 2.6)
-      : 1.7;
+    const totalT = r.hit ? Math.min((r.first?.t ?? 1) + 0.65, 2.6) : 1.7;
     setReveal({ startAt: performance.now(), totalT, events: r.events });
     setPhase("reveal");
   }
 
   function onRevealDone() {
+    if (revealedRef.current) return;
+    revealedRef.current = true;
     const v = verdictRef.current;
     if (!v) return;
     setVerdict(v);
@@ -364,9 +466,17 @@ export function Game() {
     else if (v.playerCorrect && v.points > 0 && v.jevMs !== null) sfx.win();
     else if (v.playerCorrect) sfx.tick();
     else sfx.lose();
-    if (v.playerCorrect && streakRef.current > 0 && streakRef.current % 10 === 0) {
-      sfx.streak(streakRef.current);
+    clearAuto();
+    if (livesRef.current > 0) {
+      autoTimerRef.current = window.setTimeout(() => {
+        if (phaseRef.current === "verdict") next();
+      }, VERDICT_AUTO_MS);
     }
+  }
+
+  function skipReveal() {
+    if (phaseRef.current !== "reveal") return;
+    onRevealDone();
   }
 
   function onFlash() {
@@ -378,10 +488,10 @@ export function Game() {
   }
 
   function next() {
+    clearAuto();
     if (livesRef.current <= 0) {
       const st = statsRef.current;
-      const jevAcc =
-        st.jevTotal > 0 ? st.jevCorrect / st.jevTotal : null;
+      const jevAcc = st.jevTotal > 0 ? st.jevCorrect / st.jevTotal : null;
       const playerAcc =
         st.playerTotal > 0 ? st.playerCorrect / st.playerTotal : null;
       setShare({
@@ -390,6 +500,7 @@ export function Game() {
         duels: runDuelsRef.current,
         jevAcc,
         playerAcc,
+        rank: rankRef.current,
         url: typeof window !== "undefined" ? window.location.origin : "",
       });
       setPhase("gameover");
@@ -412,7 +523,9 @@ export function Game() {
     if (
       chaosPendingRef.current ||
       statsRef.current.chips < 1 ||
-      (phaseRef.current !== "judging" && phaseRef.current !== "intro" && phaseRef.current !== "verdict")
+      (phaseRef.current !== "judging" &&
+        phaseRef.current !== "intro" &&
+        phaseRef.current !== "verdict")
     ) {
       return;
     }
@@ -422,6 +535,23 @@ export function Game() {
     });
     setHud((h) => ({ ...h, chips: statsRef.current.chips }));
     sfx.chip();
+  }
+
+  function armWager(amount: number) {
+    if (
+      phaseRef.current === "reveal" ||
+      phaseRef.current === "gameover" ||
+      wagerRef.current !== 0 ||
+      statsRef.current.chips < amount
+    ) {
+      return;
+    }
+    wagerRef.current = amount;
+    updateStats((s) => {
+      s.chips -= amount;
+    });
+    setHud((h) => ({ ...h, chips: statsRef.current.chips, wager: amount }));
+    sfx.bet();
   }
 
   useEffect(() => {
@@ -447,6 +577,13 @@ export function Game() {
         }
         return;
       }
+      if (p === "reveal") {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          skipReveal();
+        }
+        return;
+      }
       if (p === "verdict" || p === "gameover") {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
@@ -460,34 +597,38 @@ export function Game() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hudChips = hud.chips;
-  const chaosActive = chaosPendingRef.current;
   const lives = hud.lives;
-  const livesIcon = (i: number) => (i < lives ? "♥" : "♡");
+  const livesIcon = (i: number) => (i < lives ? "♥" : "💔");
 
   return (
     <div className="mx-auto w-full max-w-4xl">
       {keyConfigured === false && (
         <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
-          Jev API key missing. Add <code className="font-mono">TYPESAFE_API_KEY</code>{" "}
+          API key missing. Add <code className="font-mono">TYPESAFE_API_KEY</code>{" "}
           to the environment, then reload.
         </div>
       )}
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="font-display text-xl font-bold tracking-tight text-white">
+          <span className="text-arcade font-display text-xl font-bold tracking-tight">
             RACE THE JUDGE
           </span>
           <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-[10px] tracking-widest text-cyan-300 uppercase">
-            vs Jev
+            vs the machine
           </span>
         </div>
         <div className="flex items-center gap-2 font-mono text-xs text-slate-400">
+          <span
+            className="rounded-lg border border-slate-700/60 bg-slate-900/70 px-3 py-1.5"
+            title="Rank earned by duels won against the machine"
+          >
+            <span className="text-purple-300">{rankName}</span>
+          </span>
           <span className="rounded-lg border border-slate-700/60 bg-slate-900/70 px-3 py-1.5">
             Best streak:{" "}
             <span className="font-bold text-amber-300">
-              {Math.max(statsRef.current.bestStreak, runBestStreakRef.current)}
+              {Math.max(lifetimeBest, runBestStreakRef.current)}
             </span>
           </span>
           <button
@@ -502,10 +643,27 @@ export function Game() {
       </div>
 
       <div
-        className={`relative overflow-hidden rounded-2xl border border-slate-700/60 bg-[#0b0e17] shadow-[0_0_60px_rgba(34,211,238,0.08)] ${
+        className={`relative overflow-hidden rounded-2xl border border-slate-700/60 bg-[#0b0e17] shadow-[0_0_60px_rgba(34,211,238,0.1)] ${
           shaking ? "animate-shake" : ""
         }`}
       >
+        <span
+          className="pointer-events-none absolute top-0 left-0 z-20 h-4 w-4 border-t-2 border-l-2 border-cyan-400/60 rounded-tl-lg"
+          aria-hidden
+        />
+        <span
+          className="pointer-events-none absolute top-0 right-0 z-20 h-4 w-4 border-t-2 border-r-2 border-cyan-400/60 rounded-tr-lg"
+          aria-hidden
+        />
+        <span
+          className="pointer-events-none absolute bottom-0 left-0 z-20 h-4 w-4 border-b-2 border-l-2 border-cyan-400/60 rounded-bl-lg"
+          aria-hidden
+        />
+        <span
+          className="pointer-events-none absolute right-0 bottom-0 z-20 h-4 w-4 border-r-2 border-b-2 border-cyan-400/60 rounded-br-lg"
+          aria-hidden
+        />
+
         <div className="flex items-center justify-between gap-4 px-4 pt-3">
           <JevMeter
             status={jevStatus}
@@ -513,18 +671,31 @@ export function Game() {
             roundStart={phase === "judging" ? t0Ref.current : null}
           />
           <span className="shrink-0 font-mono text-[11px] tracking-widest text-slate-500 uppercase">
-            lvl {hud.level}
+            lvl <span className="text-slate-200">{hud.level}</span>
+            {lastMachineRef.current && phase !== "gameover" && phase !== "intro" && (
+              <span className="ml-2 text-rose-400">2× last machine</span>
+            )}
           </span>
         </div>
 
-        <div className="relative m-3">
+        <div
+          className="relative m-3"
+          onPointerDown={() => {
+            if (phaseRef.current === "reveal") skipReveal();
+          }}
+        >
           <Arena
             scene={scene}
             phase={phase}
             reveal={reveal}
+            flashAt={flashAt}
+            danger={lives === 1}
+            streak={hud.streak}
             onRevealDone={onRevealDone}
             onFlash={onFlash}
           />
+          <div className="scanlines pointer-events-none absolute inset-0 z-[5] rounded-xl opacity-50" aria-hidden />
+
           {phase === "judging" && playerAnsRef.current === null && (
             <div
               key={roundKey}
@@ -536,17 +707,30 @@ export function Game() {
             />
           )}
 
+          {banner && phase !== "gameover" && (
+            <div className="animate-pop pointer-events-none absolute top-3 left-1/2 z-[15] -translate-x-1/2">
+              <div
+                className={`rounded-xl border px-4 py-2 font-mono text-sm font-bold tracking-wide backdrop-blur ${
+                  banner.kind === "rank"
+                    ? "border-purple-400/60 bg-purple-500/15 text-purple-200"
+                    : "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                }`}
+              >
+                {banner.text}
+              </div>
+            </div>
+          )}
+
           {phase === "intro" && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-xl bg-[#05060b]/88 p-6 text-center backdrop-blur-sm">
               <h1 className="font-display text-4xl font-bold tracking-tight text-white md:text-6xl">
-                OUT-JUDGE AN{" "}
-                <span className="bg-gradient-to-r from-cyan-300 to-cyan-500 bg-clip-text text-transparent">
-                  AI
-                </span>
+                OUT-JUDGE THE{" "}
+                <span className="text-arcade">MACHINE</span>
               </h1>
               <p className="max-w-md text-sm leading-relaxed text-slate-400">
-                You and Jev get the same scene at the same instant. Answer
-                first, answer right. Jev decides in about 200&nbsp;ms. Do you?
+                You and the machine get the same scene at the same instant.
+                Answer first, answer right. It decides in about 200&nbsp;ms. Do
+                you?
               </p>
               <ul className="grid gap-2 text-left font-mono text-xs text-slate-300">
                 <li>
@@ -557,11 +741,11 @@ export function Game() {
                   <span className="text-emerald-400">02</span> Hit{" "}
                   <kbd className="rounded bg-slate-800 px-1.5 py-0.5">Y</kbd> or{" "}
                   <kbd className="rounded bg-slate-800 px-1.5 py-0.5">N</kbd>{" "}
-                  before Jev lands.
+                  before the machine lands.
                 </li>
                 <li>
                   <span className="text-emerald-400">03</span> Build streaks.
-                  Spend chaos chips. Beat the machine.
+                  Bet chips. Beat the machine.
                 </li>
               </ul>
               <button
@@ -580,6 +764,7 @@ export function Game() {
               verdict={verdict}
               runOver={livesRef.current <= 0}
               onNext={next}
+              onInteract={clearAuto}
             />
           )}
 
@@ -605,15 +790,16 @@ export function Game() {
           <div className="flex items-center gap-4 font-mono text-sm">
             <span className="text-slate-400">
               score{" "}
-              <span className="font-bold text-white tabular-nums">
+              <span
+                key={hud.score}
+                className="animate-pop inline-block font-bold text-white tabular-nums"
+              >
                 {hud.score}
               </span>
             </span>
             <span
               className={
-                hud.streak >= 5
-                  ? "font-bold text-amber-300"
-                  : "text-slate-400"
+                hud.streak >= 5 ? "font-bold text-amber-300" : "text-slate-400"
               }
               title="Streak"
             >
@@ -632,22 +818,53 @@ export function Game() {
               {livesIcon(0)} {livesIcon(1)} {livesIcon(2)}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={toggleChaos}
-            disabled={
-              hudChips < 1 || chaosActive || phase === "reveal" || phase === "gameover"
-            }
-            className={`rounded-lg border px-3 py-1.5 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              chaosActive
-                ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
-                : "border-slate-600 text-slate-300 hover:border-cyan-400 hover:text-cyan-200"
-            }`}
-            title="Spend 1 chip. Next round gets 2 decoy balls and 1.5x points."
-          >
-            {chaosActive ? "chaos armed" : `chaos +2 decoys · 1.5x`}{" "}
-            <span className="text-cyan-300">◆{hudChips}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1">
+              {[1, 2, 3].map((n) => {
+                const armed = hud.wager === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => armWager(n)}
+                    disabled={
+                      phase === "reveal" ||
+                      phase === "gameover" ||
+                      hud.wager !== 0 ||
+                      hud.chips < n
+                    }
+                    className={`rounded-lg border px-2.5 py-1.5 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+                      armed
+                        ? "border-amber-400 bg-amber-500/25 text-amber-200"
+                        : "border-slate-600 text-slate-300 hover:border-amber-400 hover:text-amber-200"
+                    }`}
+                    title={`Bet ${n} chip${n > 1 ? "s" : ""}. Beat the machine next round to win ${n * WAGER_PAYOUT}.`}
+                  >
+                    {armed ? `BET ${n}◆ armed` : `bet ${n}◆ → ${n * WAGER_PAYOUT}◆`}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={toggleChaos}
+              disabled={
+                hud.chips < 1 ||
+                chaosPendingRef.current ||
+                phase === "reveal" ||
+                phase === "gameover"
+              }
+              className={`rounded-lg border px-3 py-1.5 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                chaosPendingRef.current
+                  ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                  : "border-slate-600 text-slate-300 hover:border-cyan-400 hover:text-cyan-200"
+              }`}
+              title="Spend 1 chip. Next round gets 2 decoy balls and 1.5x points."
+            >
+              {chaosPendingRef.current ? "chaos armed" : "chaos +2 decoys · 1.5x"}{" "}
+              <span className="text-cyan-300">◆{hud.chips}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -662,9 +879,15 @@ export function Game() {
               <span className="font-bold text-cyan-300">
                 {Math.round(playerMs ?? 0)} ms
               </span>{" "}
-              — waiting for Jev…
+              — waiting for the machine…
             </div>
           )}
+        </div>
+      )}
+
+      {phase === "reveal" && (
+        <div className="mt-3 text-center font-mono text-xs text-slate-500">
+          tap the arena or press space to skip
         </div>
       )}
     </div>
@@ -713,7 +936,7 @@ function Controls({
             key={o.id}
             type="button"
             onPointerDown={() => onAnswer(o.id)}
-            className={`flex h-20 flex-col items-center justify-center rounded-xl border bg-slate-900/60 transition-transform active:scale-95 md:h-24 ${o.cls}`}
+            className={`flex h-20 flex-col items-center justify-center rounded-xl border bg-slate-900/60 transition-transform hover:brightness-125 active:scale-95 md:h-24 ${o.cls}`}
           >
             <span className="font-display text-lg font-bold md:text-xl">
               {o.label}
@@ -734,7 +957,7 @@ function Controls({
       <button
         type="button"
         onPointerDown={() => onAnswer("yes")}
-        className="flex h-20 flex-col items-center justify-center rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-emerald-300 transition-transform hover:border-emerald-300 active:scale-95 md:h-24"
+        className="flex h-20 flex-col items-center justify-center rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-emerald-300 shadow-[0_0_24px_rgba(16,185,129,0.15)] transition-transform hover:border-emerald-300 hover:shadow-[0_0_32px_rgba(16,185,129,0.3)] active:scale-95 md:h-24"
       >
         <span className="font-display text-2xl font-bold md:text-3xl">
           YES — they hit
@@ -746,7 +969,7 @@ function Controls({
       <button
         type="button"
         onPointerDown={() => onAnswer("no")}
-        className="flex h-20 flex-col items-center justify-center rounded-xl border border-rose-500/50 bg-rose-500/10 text-rose-300 transition-transform hover:border-rose-300 active:scale-95 md:h-24"
+        className="flex h-20 flex-col items-center justify-center rounded-xl border border-rose-500/50 bg-rose-500/10 text-rose-300 shadow-[0_0_24px_rgba(244,63,94,0.15)] transition-transform hover:border-rose-300 hover:shadow-[0_0_32px_rgba(244,63,94,0.3)] active:scale-95 md:h-24"
       >
         <span className="font-display text-2xl font-bold md:text-3xl">
           NO — clean miss

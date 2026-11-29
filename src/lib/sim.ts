@@ -99,12 +99,11 @@ function marginFor(balls: Ball[]): number {
   return margin === Infinity ? 1000 : margin;
 }
 
-function makeBalls(n: number, r: () => number, fast: boolean): Ball[] | null {
+function makeBalls(n: number, r: () => number, level: number): Ball[] | null {
   const balls: Ball[] = [];
   for (let i = 0; i < n; i++) {
     const p = PALETTE[i % PALETTE.length];
-    const speed =
-      140 + r() * 120 + (fast ? 30 + r() * 30 : 0);
+    const speed = Math.min(140 + r() * 120 + (level - 1) * 14, 460);
     const angle = r() * Math.PI * 2;
     const ball: Ball = {
       id: `b${i}`,
@@ -128,24 +127,19 @@ function makeBalls(n: number, r: () => number, fast: boolean): Ball[] | null {
 }
 
 function missBand(level: number): [number, number] {
-  switch (level) {
-    case 1:
-      return [55, 400];
-    case 2:
-      return [22, 60];
-    case 3:
-      return [8, 42];
-    case 4:
-      return [3, 26];
-    default:
-      return [0, 16];
-  }
+  if (level === 1) return [55, 400];
+  if (level === 2) return [22, 60];
+  if (level === 3) return [8, 42];
+  if (level === 4) return [3, 26];
+  const step = Math.floor((level - 5) / 2);
+  const lo = Math.max(0, 4 - step);
+  const hi = Math.max(3, 16 - (level - 5) * 2);
+  return [lo, hi];
 }
 
 function hitBand(level: number): [number, number] {
-  if (level === 1) return [1.0, 2.5];
-  if (level === 2) return [0.9, 2.5];
-  return [0.7, 2.6];
+  const lo = Math.max(0.45, 1.0 - level * 0.02);
+  return [lo, 2.5];
 }
 
 export function generateScene(
@@ -154,18 +148,19 @@ export function generateScene(
   seed: number
 ): Scene {
   const r = mulberry32(seed);
-  const clamped = Math.max(1, Math.min(6, level));
-  const useChoice = clamped >= 3 && r() < 0.65;
+  const lvl = Math.max(1, level);
+  const useChoice = lvl >= 3 && r() < 0.65;
   const wantHit = r() < (useChoice ? 0.75 : 0.5);
 
-  const baseCount = useChoice ? 6 : Math.min(2 + (clamped - 1), 6);
+  const baseCount = useChoice
+    ? 6
+    : Math.min(2 + Math.floor((lvl - 1) / 2), 8);
   const chaos = chaosRequested && !useChoice;
-  const n = baseCount + (chaos ? 2 : 0);
-  const fast = clamped >= 5;
+  const n = Math.min(baseCount + (chaos ? 2 : 0), 8);
 
   let balls: Ball[] | null = null;
   for (let attempt = 0; attempt < 400; attempt++) {
-    const candidate = makeBalls(n, r, fast);
+    const candidate = makeBalls(n, r, lvl);
     if (!candidate) continue;
     const events = eventsFor(candidate);
     const margin = marginFor(candidate);
@@ -182,17 +177,17 @@ export function generateScene(
         valid = events.length === 0;
       }
       if (valid && !wantHit) {
-        const [lo, hi] = missBand(clamped);
+        const [lo, hi] = missBand(lvl);
         valid = margin >= lo && margin <= hi;
       }
     } else if (hit) {
-      const [lo, hi] = hitBand(clamped);
+      const [lo, hi] = hitBand(lvl);
       valid = events[0].t >= lo && events[0].t <= hi;
       if (valid && events.length > 1) {
         valid = events[1].t - events[0].t > 0.3;
       }
     } else {
-      const [lo, hi] = missBand(clamped);
+      const [lo, hi] = missBand(lvl);
       valid = margin >= lo && margin <= hi;
     }
     if (valid) {
@@ -214,7 +209,7 @@ export function generateScene(
 
   return {
     seed,
-    level: clamped,
+    level: lvl,
     kind: useChoice ? "choice" : "noul",
     chaos,
     balls,

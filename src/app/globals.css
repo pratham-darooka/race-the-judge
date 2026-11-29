@@ -79,6 +79,54 @@
   }
 }
 
+@keyframes confetti {
+  from {
+    transform: translateY(-12px) rotate(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(440px) rotate(var(--spin, 300deg));
+    opacity: 0.85;
+  }
+}
+
+@keyframes wordmark {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -12px;
+  border-radius: 2px;
+  animation-name: confetti;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  pointer-events: none;
+}
+
+.scanlines {
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.045) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+.text-arcade {
+  background: linear-gradient(90deg, #22d3ee, #a78bfa, #22d3ee);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: wordmark 6s linear infinite;
+}
+
 .shimmer {
   background: linear-gradient(
     90deg,
@@ -114,7 +162,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-pop,
   .animate-rise,
-  .animate-shake {
+  .animate-shake,
+  .text-arcade {
     animation: none;
+  }
+  .confetti-piece {
+    animation: none;
+    opacity: 0;
   }
 }

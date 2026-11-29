@@ -124,4 +124,28 @@ export const sfx = {
     tone(330, 0.12, { type: "triangle", gain: 0.06, delay: 0.12 });
     tone(262, 0.3, { type: "triangle", gain: 0.06, delay: 0.24 });
   },
+  rank(): void {
+    tone(523, 0.08, { type: "triangle", gain: 0.06 });
+    tone(659, 0.08, { type: "triangle", gain: 0.06, delay: 0.06 });
+    tone(784, 0.08, { type: "triangle", gain: 0.06, delay: 0.12 });
+    tone(1046, 0.2, { type: "triangle", gain: 0.07, delay: 0.18 });
+  },
+  bet(): void {
+    tone(330, 0.05, { type: "square", gain: 0.04 });
+    tone(440, 0.07, { type: "square", gain: 0.04, delay: 0.06 });
+  },
+  wagerWin(): void {
+    noise(0.08, 0.06);
+    tone(880, 0.09, { type: "square", gain: 0.05 });
+    tone(1175, 0.09, { type: "square", gain: 0.05, delay: 0.07 });
+    tone(1568, 0.16, { type: "square", gain: 0.05, delay: 0.14 });
+  },
+  wagerLose(): void {
+    tone(300, 0.15, { type: "sawtooth", gain: 0.06, slideTo: 150 });
+    tone(150, 0.25, { type: "sawtooth", gain: 0.06, delay: 0.12, slideTo: 80 });
+  },
+  heartbeat(): void {
+    tone(70, 0.09, { type: "sine", gain: 0.14 });
+    tone(60, 0.09, { type: "sine", gain: 0.12, delay: 0.15 });
+  },
 };

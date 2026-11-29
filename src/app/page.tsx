@@ -18,7 +18,7 @@ export default function Home() {
           <RuleCard
             icon="⚡"
             title="The race"
-            body="You and Jev get the same frozen frame at the same instant. Both of you judge it. First correct answer wins."
+            body="You and the machine get the same frozen frame at the same instant. Both of you judge it. First correct answer wins."
           />
           <RuleCard
             icon="🎯"
@@ -28,12 +28,12 @@ export default function Home() {
           <RuleCard
             icon="🔥"
             title="Build streaks"
-            body="Correct and faster than Jev builds your streak. The multiplier climbs to ×10. Losing resets it."
+            body="Correct and faster than the machine builds your streak. The multiplier climbs to ×10. Losing resets it."
           />
           <RuleCard
             icon="◆"
-            title="Chaos chips"
-            body="Beat the machine to earn chips. Spend one to add decoy balls and 1.5× points on the next round."
+            title="Bet the chips"
+            body="Beat the machine to earn chips. Bet them for a 3× payout, or spend one on decoy chaos at 1.5× points."
           />
         </div>
       </section>
@@ -45,19 +45,19 @@ export default function Home() {
         <div className="grid gap-4 md:grid-cols-3">
           <Fact
             value="~200 ms"
-            label="Jev answers in 70–500 ms. The variance is the game."
+            label="The machine answers in 70–500 ms. The variance is the game."
           />
           <Fact
-            value="100% typed"
-            label="Jev reads a distilled text state each round. No pixels. Same facts you see."
+            value="typed state"
+            label="The machine reads a distilled text state each round. No pixels. Same facts you see."
           />
           <Fact
-            value="calibrated"
-            label="After every round, Jev shows its probability. You learn where it blinks."
+            value="infinite"
+            label="Levels never stop. More balls, more speed, tighter near-misses. Forever."
           />
         </div>
         <p className="mt-6 text-center font-mono text-xs text-slate-500">
-          Powered by{" "}
+          Built on{" "}
           <a
             href="https://typesafe.ai"
             target="_blank"

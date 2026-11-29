@@ -16,14 +16,14 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://race-the-judge.vercel.app"),
   title: "Race the Judge — out-decide an AI in 200 ms",
   description:
-    "You and Jev, TypeSafe AI's decision model, get the same scene at the same instant. Judge it first, judge it right. Beat the machine's 200 milliseconds.",
+    "You and the machine get the same scene at the same instant. Judge it first, judge it right. Beat its 200 milliseconds.",
   alternates: {
     canonical: "/",
   },
   openGraph: {
     title: "Race the Judge — out-decide an AI in 200 ms",
     description:
-      "A speed-of-thought duel with Jev, TypeSafe AI's decision model. Answer first, answer right. Beat the machine.",
+      "A speed-of-thought duel with a machine that decides in 200 ms. Answer first, answer right. Beat it.",
     type: "website",
     siteName: "Race the Judge",
   },
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     card: "summary",
     title: "Race the Judge — out-decide an AI in 200 ms",
     description:
-      "A speed-of-thought duel with Jev. Answer first, answer right.",
+      "A speed-of-thought duel with a machine. Answer first, answer right.",
   },
 };
 

@@ -54,7 +54,7 @@ export function JevMeter({ status, landedMs, roundStart }: JevMeterProps) {
           aria-hidden
         />
         <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-slate-400 uppercase">
-          Jev
+          THE MACHINE
         </span>
       </div>
       <div
